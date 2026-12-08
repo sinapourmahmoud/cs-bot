@@ -8,6 +8,9 @@ from db import Event, Registration, SessionLocal, User
 
 logger = logging.getLogger(__name__)
 
+# Default event for callers that don't pass one. The same flow is used
+# for every event (cinema, yalda, ...): pass event_code to
+# begin_registration and every later step carries it along.
 EVENT_CODE = "cinema"
 ID_CARD_LENGTH = 11
 
@@ -29,7 +32,7 @@ def _guard(handler):
             return handler(bot, message, *args, **kwargs)
         except Exception:
             logger.exception(
-                "Unexpected error in cinema registration step %r for chat %s",
+                "Unexpected error in event registration step %r for chat %s",
                 handler.__name__,
                 getattr(getattr(message, "chat", None), "id", "?"),
             )
@@ -48,11 +51,17 @@ def _guard(handler):
 
 
 @_guard
-def begin_registration(bot, message, telegram_user_id, registration_type):
+def begin_registration(
+    bot,
+    message,
+    telegram_user_id,
+    registration_type,
+    event_code=EVENT_CODE,
+):
     if message.chat.type != "private":
         bot.send_message(
             message.chat.id,
-            "برای ثبت‌نام سینما، لطفاً از گفت‌وگوی خصوصی ربات استفاده کنید.",
+            "برای ثبت‌نام، لطفاً از گفت‌وگوی خصوصی ربات استفاده کنید.",
         )
         return
 
@@ -66,7 +75,7 @@ def begin_registration(bot, message, telegram_user_id, registration_type):
         event = (
             session.query(Event)
             .filter(
-                Event.code == EVENT_CODE,
+                Event.code == event_code,
                 Event.is_active.is_(True),
             )
             .first()
@@ -74,7 +83,7 @@ def begin_registration(bot, message, telegram_user_id, registration_type):
         if not event:
             bot.send_message(
                 message.chat.id,
-                "❌ ثبت‌نام سینما در حال حاضر فعال نیست.",
+                "❌ ثبت‌نام این برنامه در حال حاضر فعال نیست.",
             )
             return
 
@@ -119,7 +128,7 @@ def begin_registration(bot, message, telegram_user_id, registration_type):
             if active_count >= event.capacity:
                 bot.send_message(
                     message.chat.id,
-                    "⛔ ظرفیت ثبت‌نام سینما تکمیل شده است.",
+                    f"⛔ ظرفیت ثبت‌نام «{event.name}» تکمیل شده است.",
                 )
                 return
 
@@ -147,7 +156,7 @@ def begin_registration(bot, message, telegram_user_id, registration_type):
             "✍️ نام و نام خانوادگی خود را وارد کنید.\n"
             "برای لغو، exit یا /cancel را بفرستید.",
             save_student_name,
-            EVENT_CODE,
+            event_code,
         )
     else:
         _ask(
@@ -156,7 +165,7 @@ def begin_registration(bot, message, telegram_user_id, registration_type):
             "✍️ نام و نام خانوادگی خود را وارد کنید.\n"
             "برای لغو، exit یا /cancel را بفرستید.",
             save_guest_name,
-            EVENT_CODE,
+            event_code,
         )
 
 
@@ -321,7 +330,7 @@ def save_guest_referrer(bot, message, event_code):
                 User.is_student.is_(True),
                 Registration.registration_type == "student",
                 Registration.status == "approved",
-                Event.code == EVENT_CODE,
+                Event.code == event_code,
             )
             .first()
         )
@@ -438,14 +447,14 @@ def _cancel_registration(bot, message, event_code):
         registration.payment_proof_file_id = None
         session.commit()
 
-    bot.send_message(message.chat.id, "❌ ثبت‌نام سینما لغو شد.")
+    bot.send_message(message.chat.id, "❌ ثبت‌نام لغو شد.")
 
 
 def _registration_expired(bot, message):
     bot.send_message(
         message.chat.id,
         "❌ فرایند ثبت‌نام پیدا نشد یا دیگر فعال نیست. "
-        "لطفاً دوباره از منوی سینما شروع کنید.",
+        "لطفاً دوباره از منوی ربات شروع کنید.",
     )
 
 

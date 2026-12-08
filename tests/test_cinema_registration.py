@@ -418,7 +418,7 @@ class CinemaRegistrationTests(unittest.TestCase):
         chat_id, document, kwargs = self.bot.documents[0]
         self.assertEqual(chat_id, 999)
         self.assertEqual(
-            kwargs.get("visible_file_name"), "cinema_approved_users.xlsx"
+            kwargs.get("visible_file_name"), "approved_registrations.xlsx"
         )
 
         from openpyxl import load_workbook
@@ -432,6 +432,7 @@ class CinemaRegistrationTests(unittest.TestCase):
             rows[0],
             (
                 "ردیف",
+                "برنامه",
                 "نام و نام خانوادگی",
                 "نوع ثبت‌نام",
                 "آیدی تلگرام",
@@ -446,16 +447,16 @@ class CinemaRegistrationTests(unittest.TestCase):
         # referrer id with no student id.
         self.assertEqual(len(rows), 3)
         self.assertEqual(
-            rows[1][:4],
-            (1, "Approved Student", "دانشجو", "9001"),
+            rows[1][:5],
+            (1, "Cinema", "Approved Student", "دانشجو", "9001"),
         )
-        self.assertEqual(rows[1][6], "CINEMA-11111")
+        self.assertEqual(rows[1][7], "CINEMA-11111")
         self.assertEqual(
-            rows[2][:4],
-            (2, "Approved Guest", "مهمان", "9002"),
+            rows[2][:5],
+            (2, "Cinema", "Approved Guest", "مهمان", "9002"),
         )
-        self.assertEqual(rows[2][5], "11111")
-        self.assertEqual(rows[2][6], "CINEMA-22222")
+        self.assertEqual(rows[2][6], "11111")
+        self.assertEqual(rows[2][7], "CINEMA-22222")
 
     def test_start_recovers_stale_registration_without_step_handler(self):
         with self.session_factory() as session:
@@ -536,6 +537,126 @@ class CinemaRegistrationTests(unittest.TestCase):
         self.start(202)
         self.assertNotIn(202, self.bot.next_steps)
         self.assertIn("ظرفیت", self.bot.messages[-1][1])
+
+    # ---------------------------------------------------------
+    # Yalda: same flow as cinema, separate event
+    # ---------------------------------------------------------
+
+    def add_yalda(self):
+        with self.session_factory() as session:
+            session.add(
+                Event(
+                    code="yalda",
+                    name="Yalda",
+                    is_active=True,
+                    capacity=120,
+                    student_price=280000,
+                    guest_price=320000,
+                )
+            )
+            session.commit()
+
+    def start_yalda(self, chat_id, registration_type="student"):
+        message = SimpleNamespace(
+            chat=SimpleNamespace(id=chat_id, type="private")
+        )
+        cinema.begin_registration(
+            self.bot,
+            message,
+            chat_id,
+            registration_type,
+            "yalda",
+        )
+
+    def yalda_registration(self, chat_id):
+        with self.session_factory() as session:
+            return (
+                session.query(Registration)
+                .join(Registration.user)
+                .join(Registration.event)
+                .filter(User.tg_id == str(chat_id), Event.code == "yalda")
+                .one()
+            )
+
+    def test_yalda_student_signup_reaches_admin_review(self):
+        self.add_yalda()
+        self.start_yalda(801)
+        self.reply(801, text="Yalda Student")
+        self.reply(801, text="40012345678")
+        self.reply(801, photo=[SimpleNamespace(file_id="proof-801")])
+
+        registration = self.yalda_registration(801)
+        self.assertEqual(registration.status, "waiting_admin")
+        self.assertEqual(registration.payment_proof_file_id, "proof-801")
+
+    def test_yalda_guest_needs_referrer_approved_for_yalda_not_cinema(self):
+        self.add_yalda()
+        # Approved for cinema only: must not count as a Yalda referrer.
+        self.add_approved_student_referrer()
+
+        self.start_yalda(802, registration_type="guest")
+        self.reply(802, text="Yalda Guest")
+        self.reply(802, text="40054321000")
+        self.assertIn(802, self.bot.next_steps)
+        self.assertEqual(self.yalda_registration(802).status, "collecting")
+
+        with self.session_factory() as session:
+            yalda = session.query(Event).filter_by(code="yalda").one()
+            referrer = session.query(User).filter_by(tg_id="9000").one()
+            session.add(
+                Registration(
+                    user_id=referrer.id,
+                    event_id=yalda.id,
+                    registration_type="student",
+                    status="approved",
+                )
+            )
+            session.commit()
+
+        self.reply(802, text="40054321000")
+        self.reply(802, photo=[SimpleNamespace(file_id="proof-802")])
+        registration = self.yalda_registration(802)
+        self.assertEqual(registration.status, "waiting_admin")
+        self.assertEqual(registration.linked_student_id, "40054321000")
+
+    def test_inactive_event_cannot_be_signed_up_for(self):
+        self.add_yalda()
+        with self.session_factory() as session:
+            session.query(Event).filter_by(code="yalda").one().is_active = False
+            session.commit()
+
+        self.start_yalda(803)
+        self.assertNotIn(803, self.bot.next_steps)
+        self.assertIn("فعال نیست", self.bot.messages[-1][1])
+
+    def test_admin_can_approve_yalda_registration(self):
+        self.add_yalda()
+        self.start_yalda(804)
+        self.reply(804, text="Yalda Student")
+        self.reply(804, text="40012345678")
+        self.reply(804, photo=[SimpleNamespace(file_id="proof-804")])
+        registration_id = self.yalda_registration(804).id
+        admin_id = next(iter(hello.ADMIN_IDS))
+
+        with patch.object(hello, "SessionLocal", self.session_factory), patch(
+            "utils.code_generator.SessionLocal", self.session_factory
+        ):
+            self.bot.edit_message_reply_markup = lambda *a, **k: None
+            hello.register_hello(self.bot)
+            call = SimpleNamespace(
+                id="cb-approve",
+                data=f"approve:{registration_id}",
+                from_user=SimpleNamespace(id=admin_id),
+                message=SimpleNamespace(
+                    chat=SimpleNamespace(id=admin_id),
+                    message_id=1,
+                ),
+            )
+            self.bot.dispatch_callback(call)
+
+        registration = self.yalda_registration(804)
+        self.assertEqual(registration.status, "approved")
+        self.assertTrue(registration.ticket_code.startswith("YALDA-"))
 
 
 if __name__ == "__main__":

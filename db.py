@@ -46,6 +46,15 @@ CINEMA_NAME = "🎬 سینما: مینیون‌ها"
 CINEMA_CAPACITY = 41
 CINEMA_STUDENT_PRICE = 130000
 CINEMA_GUEST_PRICE = 150000
+# Cinema sign-ups are closed for now; set to True to reopen them.
+CINEMA_ACTIVE = False
+
+YALDA_NAME = "🍉 جشن یلدا"
+YALDA_CAPACITY = 120
+YALDA_STUDENT_PRICE = 280000
+YALDA_GUEST_PRICE = 320000
+# Set to False to close Yalda sign-ups.
+YALDA_ACTIVE = True
 
 engine_kwargs = {"pool_pre_ping": True, "pool_recycle": 1800}
 if DATABASE_URL.startswith("sqlite"):
@@ -262,7 +271,7 @@ def seed_events():
                 capacity=CINEMA_CAPACITY,
                 student_price=CINEMA_STUDENT_PRICE,
                 guest_price=CINEMA_GUEST_PRICE,
-                is_active=True,
+                is_active=CINEMA_ACTIVE,
             )
             session.add(cinema)
         else:
@@ -274,21 +283,25 @@ def seed_events():
             cinema.student_price = CINEMA_STUDENT_PRICE
             cinema.guest_price = CINEMA_GUEST_PRICE
             cinema.capacity = CINEMA_CAPACITY
-            cinema.is_active = True
+            cinema.is_active = CINEMA_ACTIVE
 
         yalda = session.query(Event).filter_by(code="yalda").first()
 
         if not yalda:
             yalda = Event(
                 code="yalda",
-                name="🍉 یلدای علوم کامپیوتر",
-                capacity=120,
-                student_price=250000,
-                guest_price=280000,
-                is_active=False,
+                name=YALDA_NAME,
+                capacity=YALDA_CAPACITY,
+                student_price=YALDA_STUDENT_PRICE,
+                guest_price=YALDA_GUEST_PRICE,
+                is_active=YALDA_ACTIVE,
             )
             session.add(yalda)
         else:
-            yalda.is_active = False
+            yalda.name = YALDA_NAME
+            yalda.capacity = YALDA_CAPACITY
+            yalda.student_price = YALDA_STUDENT_PRICE
+            yalda.guest_price = YALDA_GUEST_PRICE
+            yalda.is_active = YALDA_ACTIVE
 
         session.commit()

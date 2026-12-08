@@ -9,9 +9,13 @@ from telebot.types import (
 
 from db import Event, Registration, SessionLocal, User
 from handlers.cinema_registration import (
-    begin_registration as begin_cinema_registration,
+    begin_registration as begin_event_signup,
 )
-from handlers.register_hello import EVENTS_MENU_ENABLED
+from handlers.register_hello import (
+    EVENTS_MENU_ENABLED,
+    YALDA_BUTTON,
+    YALDA_MENU_ENABLED,
+)
 from utils.locations import locations
 from utils.socialmedia import socialmedias
 
@@ -19,6 +23,20 @@ from utils.socialmedia import socialmedias
 BASE_DIR = Path(__file__).resolve().parent.parent
 DOCUMENTS_DIR = BASE_DIR / "utils" / "documents"
 logger = logging.getLogger(__name__)
+
+# Events that can be signed up for through the bot. Whether each one is
+# currently open is controlled by Event.is_active (see db.py).
+REGISTRABLE_EVENTS = {"cinema", "yalda"}
+
+EVENT_POSTERS = {
+    "cinema": "minions.jpg",
+    "yalda": "yalda.jpg",
+}
+
+# Shown under the event name; leave an event out to hide the date line.
+EVENT_DATES = {
+    "cinema": "۱۱ آبان",
+}
 
 
 def register_buttons(bot):
@@ -45,6 +63,17 @@ def register_buttons(bot):
         elif text == "🍏 درباره ما 🚬":
             about_us(message)
 
+        elif text == YALDA_BUTTON:
+            # Also handled when the button is hidden, so users who still
+            # have the old keyboard get a clear answer.
+            if YALDA_MENU_ENABLED:
+                show_event(message, "yalda", message.from_user.id)
+            else:
+                bot.send_message(
+                    message.chat.id,
+                    "❌ این بخش در حال حاضر غیرفعال است.",
+                )
+
         elif text in ("🎬 برنامه‌ها", "🎬 سینما"):
             # Users who still have the old keyboard can tap this button.
             if EVENTS_MENU_ENABLED:
@@ -69,7 +98,10 @@ def register_buttons(bot):
     def handle_callback(call):
         data = call.data
 
-        if data.startswith("event_") and data != "event_cinema":
+        if (
+            data.startswith("event_")
+            and data.removeprefix("event_") not in REGISTRABLE_EVENTS
+        ):
             bot.answer_callback_query(
                 call.id,
                 "❌ این برنامه در حال حاضر در دسترس نیست.",
@@ -102,7 +134,7 @@ def register_buttons(bot):
 
         if data.startswith("register:"):
             parts = data.split(":")
-            if len(parts) == 3 and parts[2] == "cinema":
+            if len(parts) == 3 and parts[2] in REGISTRABLE_EVENTS:
                 registration_type = parts[1]
                 event_code = parts[2]
                 if registration_type in {"student", "guest"}:
@@ -115,7 +147,7 @@ def register_buttons(bot):
                     return
             bot.send_message(
                 call.message.chat.id,
-                "❌ درخواست ثبت‌نام نامعتبر است. لطفاً دوباره از منوی سینما اقدام کنید.",
+                "❌ درخواست ثبت‌نام نامعتبر است. لطفاً دوباره از منوی ربات اقدام کنید.",
             )
 
     # ---------------------------------------------------------
@@ -283,7 +315,7 @@ def register_buttons(bot):
         if message.chat.type != "private":
             bot.send_message(
                 message.chat.id,
-                "برای ثبت‌نام سینما، لطفاً از گفت‌وگوی خصوصی ربات استفاده کنید.",
+                "برای ثبت‌نام، لطفاً از گفت‌وگوی خصوصی ربات استفاده کنید.",
             )
             return
 
@@ -326,8 +358,9 @@ def register_buttons(bot):
 
             if registration:
                 if registration.status == "approved":
-                    send_cinema_poster(
+                    send_event_poster(
                         message.chat.id,
+                        event.code,
                         caption=(
                             f"✅ شما قبلاً برای «{event.name}» ثبت‌نام کرده‌اید.\n\n"
                             f"🎟 کد حضور:\n{registration.ticket_code}"
@@ -336,8 +369,9 @@ def register_buttons(bot):
                     return
 
                 if registration.status == "waiting_admin":
-                    send_cinema_poster(
+                    send_event_poster(
                         message.chat.id,
+                        event.code,
                         caption=(
                             f"⏳ ثبت‌نام شما برای «{event.name}» دریافت شده "
                             "و منتظر تأیید ادمین است."
@@ -351,14 +385,15 @@ def register_buttons(bot):
                         InlineKeyboardButton(
                             "🔄 شروع دوباره ثبت‌نام",
                             callback_data=(
-                                f"register:{registration.registration_type}:cinema"
+                                f"register:{registration.registration_type}:{event.code}"
                             ),
                         )
                     )
-                    send_cinema_poster(
+                    send_event_poster(
                         message.chat.id,
+                        event.code,
                         caption=(
-                            "⏳ ثبت‌نام سینمای شما نیمه‌کاره مانده است. "
+                            "⏳ ثبت‌نام شما نیمه‌کاره مانده است. "
                             "برای شروع دوباره ادامه دهید."
                         ),
                         reply_markup=markup,
@@ -380,8 +415,9 @@ def register_buttons(bot):
                 remaining = max(event.capacity - count, 0)
 
                 if remaining == 0:
-                    send_cinema_poster(
+                    send_event_poster(
                         message.chat.id,
+                        event.code,
                         caption=(
                             f"⛔ ظرفیت «{event.name}» تکمیل شده است.\n\n"
                             "لطفاً برنامه‌های بعدی انجمن را دنبال کنید ❤️"
@@ -393,11 +429,12 @@ def register_buttons(bot):
             else:
                 capacity_text = "ظرفیت: آزاد"
 
+            date = EVENT_DATES.get(event.code)
+            date_text = f"\n📅 تاریخ: {date}\n" if date else ""
+
             text = f"""
 🎉 {event.name}
-
-📅 تاریخ: ۱۱ آبان
-
+{date_text}
 💰 هزینه ثبت‌نام:
 
 🧑🏻‍🎓 دانشجویان علوم کامپیوتر:
@@ -409,7 +446,7 @@ def register_buttons(bot):
 📌 {capacity_text}
 """
 
-            if event.code == "cinema":
+            if event.code in REGISTRABLE_EVENTS:
                 text += """
 \nمهمان‌های خارج از دانشکده برای ثبت‌نام نیاز به معرف از داخل دانشکده دارند.
 """
@@ -427,19 +464,17 @@ def register_buttons(bot):
                 ),
             )
 
-            send_cinema_poster(
+            send_event_poster(
                 message.chat.id,
+                event.code,
                 caption=text,
                 reply_markup=markup,
             )
 
-    def send_cinema_poster(chat_id, caption=None, reply_markup=None):
-        poster_path = DOCUMENTS_DIR / "minions.jpg"
-        if not poster_path.is_file():
-            bot.send_message(
-                chat_id,
-                "❌ فایل پوستر سینما پیدا نشد.",
-            )
+    def send_event_poster(chat_id, event_code, caption=None, reply_markup=None):
+        poster_name = EVENT_POSTERS.get(event_code)
+        poster_path = DOCUMENTS_DIR / poster_name if poster_name else None
+        if poster_path is None or not poster_path.is_file():
             if caption:
                 bot.send_message(chat_id, caption, reply_markup=reply_markup)
             return
@@ -449,11 +484,11 @@ def register_buttons(bot):
                 bot.send_photo(
                     chat_id,
                     poster,
-                    caption=caption or "🎬 پوستر فیلم",
+                    caption=caption or "🎉 پوستر برنامه",
                     reply_markup=reply_markup,
                 )
             except RequestException:
-                logger.exception("Could not upload the cinema poster to Telegram.")
+                logger.exception("Could not upload the %s poster to Telegram.", event_code)
                 # Don't let a failed photo upload swallow the registration
                 # buttons / status text the caller needed delivered.
                 if caption:
@@ -469,18 +504,19 @@ def register_buttons(bot):
         event_code,
         registration_type,
     ):
-        if event_code != "cinema":
+        if event_code not in REGISTRABLE_EVENTS:
             bot.send_message(
                 message.chat.id,
                 "❌ این برنامه در حال حاضر در دسترس نیست.",
             )
             return
 
-        begin_cinema_registration(
+        begin_event_signup(
             bot,
             message,
             telegram_user_id,
             registration_type,
+            event_code,
         )
 
     # ---------------------------------------------------------

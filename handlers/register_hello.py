@@ -10,6 +10,7 @@ from telebot.types import (
 )
 
 from db import Event, Registration, SessionLocal, User
+from sqlalchemy.orm import contains_eager
 from utils.code_generator import generate_unique_code
 
 try:
@@ -48,11 +49,16 @@ ADMIN_IDS = _load_admin_ids()
 # Set to True to show the "🎬 برنامه‌ها" (events/cinema) button again.
 EVENTS_MENU_ENABLED = False
 
+# Set to False to hide the Yalda sign-up button from the main menu.
+YALDA_MENU_ENABLED = True
+YALDA_BUTTON = "🍉 جشن یلدا"
+
 
 MAIN_MENU_BUTTONS = [
     "📍 مکان‌ها",
     "لیست دروس 📚",
     *(["🎬 برنامه‌ها"] if EVENTS_MENU_ENABLED else []),
+    *([YALDA_BUTTON] if YALDA_MENU_ENABLED else []),
     "🔗 لینک‌ها",
     "شماره‌ها 📞",
     "🌐 مجازی",
@@ -75,6 +81,9 @@ def register_hello(bot):
     if EVENTS_MENU_ENABLED:
         main_keyboard.row("🎬 برنامه‌ها")
 
+    if YALDA_MENU_ENABLED:
+        main_keyboard.row(YALDA_BUTTON)
+
     main_keyboard.row(
         "🔗 لینک‌ها",
         "شماره‌ها 📞",
@@ -91,11 +100,13 @@ def register_hello(bot):
             active_registration = (
                 session.query(Registration)
                 .join(Registration.event)
+                # Load the event now: it's read after the session closes.
+                .options(contains_eager(Registration.event))
                 .filter(
                     Registration.user.has(
                         User.tg_id == str(message.from_user.id)
                     ),
-                    Event.code == "cinema",
+                    Event.is_active.is_(True),
                     Registration.status.in_(
                         ["collecting", "waiting_admin"]
                     ),
@@ -108,9 +119,10 @@ def register_hello(bot):
                 markup = InlineKeyboardMarkup(row_width=1)
                 markup.add(
                     InlineKeyboardButton(
-                        "🔄 شروع دوباره ثبت‌نام سینما",
+                        f"🔄 شروع دوباره ثبت‌نام {active_registration.event.name}",
                         callback_data=(
-                            f"register:{active_registration.registration_type}:cinema"
+                            f"register:{active_registration.registration_type}:"
+                            f"{active_registration.event.code}"
                         ),
                     )
                 )
@@ -139,6 +151,10 @@ def register_hello(bot):
             if EVENTS_MENU_ENABLED
             else ""
         )
+        if YALDA_MENU_ENABLED:
+            events_line += (
+                f"برای ثبت‌نام جشن یلدا هم دکمه‌ی «{YALDA_BUTTON}» رو بزن. 🍉\n\n"
+            )
 
         bot.send_message(
             message.chat.id,
@@ -253,12 +269,6 @@ def register_hello(bot):
 
             user = registration.user
             event = registration.event
-            if event.code != "cinema":
-                bot.answer_callback_query(
-                    call.id,
-                    "❌ در حال حاضر فقط ثبت‌نام سینما قابل بررسی است.",
-                )
-                return
 
             if action == "approve":
                 registration.status = "approved"
@@ -356,7 +366,6 @@ def _send_pending_registrations(bot, chat_id):
             .join(Registration.event)
             .filter(
                 Registration.status == "waiting_admin",
-                Event.code == "cinema",
             )
             .order_by(Registration.created_at.asc())
             .all()
@@ -446,15 +455,16 @@ def _send_approved_excel(bot, chat_id):
             .join(Registration.event)
             .filter(
                 Registration.status == "approved",
-                Event.code == "cinema",
+                Event.is_active.is_(True),
             )
-            .order_by(Registration.created_at.asc())
+            .order_by(Event.id.asc(), Registration.created_at.asc())
             .all()
         )
 
         rows = [
             (
                 index,
+                registration.event.name,
                 registration.user.full_name or "",
                 "دانشجو"
                 if registration.registration_type == "student"
@@ -480,6 +490,7 @@ def _send_approved_excel(bot, chat_id):
     sheet.append(
         [
             "ردیف",
+            "برنامه",
             "نام و نام خانوادگی",
             "نوع ثبت‌نام",
             "آیدی تلگرام",
@@ -498,7 +509,7 @@ def _send_approved_excel(bot, chat_id):
     bot.send_document(
         chat_id,
         buffer,
-        visible_file_name="cinema_approved_users.xlsx",
+        visible_file_name="approved_registrations.xlsx",
         caption=f"📊 {len(rows)} ثبت‌نام تأییدشده",
     )
 
