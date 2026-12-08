@@ -589,6 +589,20 @@ class CinemaRegistrationTests(unittest.TestCase):
         self.assertEqual(registration.status, "waiting_admin")
         self.assertEqual(registration.payment_proof_file_id, "proof-801")
 
+    def test_registration_row_holds_person_and_event_details(self):
+        self.add_yalda()
+        self.start_yalda(805)
+        self.reply(805, text="Row Person")
+        self.reply(805, text="40011112222")
+        self.reply(805, photo=[SimpleNamespace(file_id="proof-805")])
+
+        registration = self.yalda_registration(805)
+        self.assertEqual(registration.telegram_id, "805")
+        self.assertEqual(registration.full_name, "Row Person")
+        self.assertEqual(registration.student_id_card, "40011112222")
+        self.assertEqual(registration.event_name, "Yalda")
+        self.assertEqual(registration.status, "waiting_admin")
+
     def test_yalda_guest_needs_referrer_approved_for_yalda_not_cinema(self):
         self.add_yalda()
         # Approved for cinema only: must not count as a Yalda referrer.

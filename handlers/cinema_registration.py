@@ -147,6 +147,7 @@ def begin_registration(
             registration.linked_student_id = None
             registration.ticket_code = None
 
+        registration.copy_details(user, event)
         session.commit()
 
     if registration_type == "student":
@@ -200,6 +201,7 @@ def save_student_name(bot, message, event_code):
 
         registration.user.full_name = name
         registration.user.is_student = True
+        registration.copy_details()
         session.commit()
 
     _ask(
@@ -243,6 +245,7 @@ def save_student_id(bot, message, event_code):
 
         registration.user.student_id_card = student_id
         registration.user.is_student = True
+        registration.copy_details()
         session.commit()
 
     _request_payment_photo(bot, message, event_code)
@@ -279,6 +282,7 @@ def save_guest_name(bot, message, event_code):
 
         registration.user.full_name = name
         registration.user.is_student = False
+        registration.copy_details()
         session.commit()
 
     _ask(

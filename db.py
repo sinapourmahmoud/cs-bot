@@ -13,6 +13,8 @@ from sqlalchemy import (
     UniqueConstraint,
     create_engine,
     func,
+    inspect,
+    text,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship, sessionmaker
 
@@ -194,6 +196,29 @@ class Registration(Base):
         index=True,
     )
 
+    # Copies of the person's details and the event name, so a single
+    # row of this table shows everything without looking at `users` or
+    # `events`. Kept up to date by copy_details() during sign-up.
+    telegram_id: Mapped[str | None] = mapped_column(
+        String(32),
+        nullable=True,
+    )
+
+    full_name: Mapped[str | None] = mapped_column(
+        String(255),
+        nullable=True,
+    )
+
+    student_id_card: Mapped[str | None] = mapped_column(
+        String(32),
+        nullable=True,
+    )
+
+    event_name: Mapped[str | None] = mapped_column(
+        String(255),
+        nullable=True,
+    )
+
     registration_type: Mapped[str] = mapped_column(
         String(30),
         nullable=False,
@@ -243,9 +268,56 @@ class Registration(Base):
         back_populates="registrations",
     )
 
+    def copy_details(self, user=None, event=None):
+        """Copy the person's details and event name onto this row."""
+        user = user or self.user
+        event = event or self.event
+        self.telegram_id = user.tg_id
+        self.full_name = user.full_name
+        self.student_id_card = user.student_id_card
+        self.event_name = event.name
+
+
+# Columns added to `registrations` after the table was first created.
+# create_all() never adds columns to an existing table, so init_db adds
+# any that are missing (e.g. on the Railway database).
+_ADDED_REGISTRATION_COLUMNS = {
+    "telegram_id": "VARCHAR(32)",
+    "full_name": "VARCHAR(255)",
+    "student_id_card": "VARCHAR(32)",
+    "event_name": "VARCHAR(255)",
+}
+
+
+def _add_missing_columns():
+    existing = {
+        column["name"]
+        for column in inspect(engine).get_columns("registrations")
+    }
+    missing = {
+        name: sql_type
+        for name, sql_type in _ADDED_REGISTRATION_COLUMNS.items()
+        if name not in existing
+    }
+    if not missing:
+        return
+
+    with engine.begin() as connection:
+        for name, sql_type in missing.items():
+            connection.execute(
+                text(f"ALTER TABLE registrations ADD COLUMN {name} {sql_type}")
+            )
+
+    # Fill the new columns for sign-ups made before they existed.
+    with SessionLocal() as session:
+        for registration in session.query(Registration).all():
+            registration.copy_details()
+        session.commit()
+
 
 def init_db():
     Base.metadata.create_all(engine)
+    _add_missing_columns()
     seed_events()
 
 
