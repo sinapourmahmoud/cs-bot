@@ -475,6 +475,13 @@ def register_buttons(bot):
         poster_name = EVENT_POSTERS.get(event_code)
         poster_path = DOCUMENTS_DIR / poster_name if poster_name else None
         if poster_path is None or not poster_path.is_file():
+            # Usually means the image was never committed to git, so the
+            # server doesn't have it. Still send the text and buttons.
+            logger.warning(
+                "Poster for event %r not found at %s; sending text only.",
+                event_code,
+                poster_path,
+            )
             if caption:
                 bot.send_message(chat_id, caption, reply_markup=reply_markup)
             return
