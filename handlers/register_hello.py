@@ -29,7 +29,7 @@ def _load_admin_ids():
         # without the env var set. Prefer setting ADMIN_TELEGRAM_IDS
         # (comma-separated Telegram user ids) in the environment instead
         # of editing this list.
-        return {108738885, 428097665}
+        return {108738885, 428097665,8610629204}
 
     ids = set()
     for chunk in raw.split(","):
