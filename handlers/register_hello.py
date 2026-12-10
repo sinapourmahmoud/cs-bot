@@ -50,7 +50,7 @@ ADMIN_IDS = _load_admin_ids()
 EVENTS_MENU_ENABLED = False
 
 # Set to False to hide the Yalda sign-up button from the main menu.
-YALDA_MENU_ENABLED = True
+YALDA_MENU_ENABLED = False
 YALDA_BUTTON = "🍉 جشن یلدا"
 
 
@@ -58,7 +58,7 @@ MAIN_MENU_BUTTONS = [
     "📍 مکان‌ها",
     "لیست دروس 📚",
     *(["🎬 برنامه‌ها"] if EVENTS_MENU_ENABLED else []),
-    # *([YALDA_BUTTON] if YALDA_MENU_ENABLED else []),
+    *([YALDA_BUTTON] if YALDA_MENU_ENABLED else []),
     "🔗 لینک‌ها",
     "شماره‌ها 📞",
     "🌐 مجازی",
