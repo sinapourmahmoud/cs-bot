@@ -58,7 +58,7 @@ MAIN_MENU_BUTTONS = [
     "📍 مکان‌ها",
     "لیست دروس 📚",
     *(["🎬 برنامه‌ها"] if EVENTS_MENU_ENABLED else []),
-    *([YALDA_BUTTON] if YALDA_MENU_ENABLED else []),
+    # *([YALDA_BUTTON] if YALDA_MENU_ENABLED else []),
     "🔗 لینک‌ها",
     "شماره‌ها 📞",
     "🌐 مجازی",
